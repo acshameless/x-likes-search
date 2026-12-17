@@ -1,0 +1,37 @@
+import { defineConfig } from 'wxt';
+import tailwindcss from '@tailwindcss/vite';
+
+export default defineConfig({
+  modules: ['@wxt-dev/module-react'],
+  srcDir: 'src',
+  entrypointsDir: '../entrypoints',
+  publicDir: '../public',
+  vite: () => ({
+    plugins: [tailwindcss() as never],
+  }),
+  manifest: {
+    name: 'X Likes Search',
+    description: 'Your personal local-first X (Twitter) likes knowledge engine with full-text search, AI Q&A, and MCP support.',
+    version: '0.1.0',
+    permissions: [
+      'storage',
+      'alarms',
+      'sidePanel',
+      'identity',
+      'activeTab',
+      'tabs',
+    ],
+    host_permissions: [
+      'https://x.com/*',
+      'https://twitter.com/*',
+      'https://api.x.com/*',
+      'https://api.twitter.com/*',
+    ],
+    action: {
+      default_title: 'X Likes Search',
+    },
+    side_panel: {
+      default_path: 'sidepanel.html',
+    },
+  },
+});
