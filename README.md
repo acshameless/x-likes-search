@@ -2,6 +2,9 @@
 
 > **Your Personal X Knowledge Engine** — A Local-First Chrome Manifest V3 extension + read-only MCP Server that transforms your X (Twitter) likes into a searchable, AI-assisted personal knowledge base.
 
+🌐 **Official Website & Visual Guide:** https://xlikes.shameless.top  
+📦 **Latest Chrome Extension Release:** https://github.com/acshameless/x-likes-search/releases/latest
+
 ## Core Principles
 
 - **Local-first**: All posts, likes, tags, notes, and vector embeddings live in your browser's IndexedDB (`Dexie`). Zero server required.
