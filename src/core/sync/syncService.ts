@@ -1,4 +1,9 @@
 import {
+  fetchTweetViaFxTwitter,
+  parseXStatusUrl,
+  type FetchLike,
+} from '@/adapters/fxtwitter/client';
+import {
   fetchCurrentXUser,
   fetchLikedTweetsPage,
   type XApiPageResult,
@@ -30,6 +35,14 @@ export interface ImportResult {
   updated: number;
   skipped: number;
   sourceFile?: string;
+  isArticle?: boolean;
+  postId?: string;
+}
+
+export interface HydrationResult {
+  hydrated: number;
+  failed: number;
+  remaining: number;
 }
 
 export interface SyncStatus {
@@ -269,6 +282,136 @@ export class SyncService {
       });
       throw err;
     }
+  }
+
+  /**
+   * Captures a single public X post or X Article by URL via FxTwitter API (free, no API key).
+   */
+  async importFromUrl(
+    url: string,
+    fetchImpl: FetchLike = fetch
+  ): Promise<ImportResult> {
+    const parsed = parseXStatusUrl(url);
+    if (!parsed) {
+      throw new Error(
+        '请输入有效的 X 帖子链接，例如 https://x.com/username/status/123456789'
+      );
+    }
+
+    const job = await this.repository.createSyncJob('web_capture', 'capture');
+    try {
+      const fetched = await fetchTweetViaFxTwitter(
+        parsed.tweetId,
+        parsed.username,
+        fetchImpl
+      );
+      if (!fetched.ok || !fetched.post) {
+        throw new Error(fetched.error ?? 'FxTwitter 抓取失败');
+      }
+
+      const res = await this.repository.upsertPostsAndLikes([
+        {
+          post: fetched.post,
+          likedAt: null,
+          source: 'web_capture',
+        },
+      ]);
+
+      if (fetched.isArticle) {
+        const tag = await this.repository.ensureTag('X-Article', true, '#8b5cf6');
+        await this.repository.attachTag(fetched.post.id, tag.id);
+      }
+
+      await this.repository.finishSyncJob(job.id, {
+        status: 'completed',
+        addedCount: res.added,
+        updatedCount: res.updated,
+      });
+
+      return {
+        jobId: job.id,
+        added: res.added,
+        updated: res.updated,
+        skipped: 0,
+        isArticle: fetched.isArticle,
+        postId: fetched.post.id,
+      };
+    } catch (err) {
+      await this.repository.finishSyncJob(job.id, {
+        status: 'failed',
+        error: (err as Error).message,
+      });
+      throw err;
+    }
+  }
+
+  async countPostsNeedingHydration(): Promise<number> {
+    const all = await this.repository.getAllEnrichedPosts();
+    return all.filter(
+      (i) => i.post.author.username === 'unknown' || !i.post.createdAt
+    ).length;
+  }
+
+  /**
+   * Politely hydrates historical Archive posts missing author/timestamp/media
+   * using the free FxTwitter API with built-in throttling.
+   */
+  async hydrateMissingMetadata(options: {
+    limit?: number;
+    delayMs?: number;
+    fetchImpl?: FetchLike;
+    onProgress?: (done: number, total: number) => void;
+  } = {}): Promise<HydrationResult> {
+    const limit = options.limit ?? 30;
+    const delayMs = options.delayMs ?? 300;
+    const fetchImpl = options.fetchImpl ?? fetch;
+
+    const all = await this.repository.getAllEnrichedPosts();
+    const candidates = all.filter(
+      (i) => i.post.author.username === 'unknown' || !i.post.createdAt
+    );
+    const batch = candidates.slice(0, limit);
+
+    let hydrated = 0;
+    let failed = 0;
+
+    for (let i = 0; i < batch.length; i++) {
+      const item = batch[i];
+      const fetched = await fetchTweetViaFxTwitter(
+        item.post.id,
+        item.post.author.username,
+        fetchImpl
+      );
+
+      if (fetched.ok && fetched.post) {
+        await this.repository.upsertPostsAndLikes([
+          {
+            post: fetched.post,
+            likedAt: item.like?.likedAt ?? null,
+            source: item.like?.source ?? 'archive',
+          },
+        ]);
+        if (fetched.isArticle) {
+          const tag = await this.repository.ensureTag('X-Article', true, '#8b5cf6');
+          await this.repository.attachTag(fetched.post.id, tag.id);
+        }
+        hydrated++;
+      } else {
+        failed++;
+      }
+
+      options.onProgress?.(i + 1, batch.length);
+
+      if (delayMs > 0 && i < batch.length - 1) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
+    }
+
+    return {
+      hydrated,
+      failed,
+      remaining: Math.max(0, candidates.length - batch.length),
+    };
   }
 }
 

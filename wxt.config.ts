@@ -26,6 +26,7 @@ export default defineConfig({
       'https://twitter.com/*',
       'https://api.x.com/*',
       'https://api.twitter.com/*',
+      'https://api.fxtwitter.com/*',
     ],
     action: {
       default_title: 'X Likes Search',

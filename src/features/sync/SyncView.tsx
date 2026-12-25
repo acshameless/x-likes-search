@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   CloudDownload,
@@ -6,6 +6,7 @@ import {
   Globe,
   Link2,
   RefreshCw,
+  Sparkles,
   Unlink,
   XCircle,
 } from 'lucide-react';
@@ -14,10 +15,58 @@ import { useAppStore } from '@/stores/useAppStore';
 import type { Post } from '@/types/models';
 
 export const SyncView: React.FC = () => {
-  const { syncStatus, syncJobs, refreshAll, showToast, setActiveTab } =
+  const { syncStatus, syncJobs, stats, refreshAll, showToast, setActiveTab } =
     useAppStore();
   const [busy, setBusy] = useState<string | null>(null);
+  const [xUrl, setXUrl] = useState('');
+  const [needsHydration, setNeedsHydration] = useState(0);
+  const [hydrateProgress, setHydrateProgress] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    void syncService.countPostsNeedingHydration().then(setNeedsHydration);
+  }, [stats]);
+
+  const handleImportUrl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!xUrl.trim()) return;
+    setBusy('fxtwitter');
+    try {
+      const res = await syncService.importFromUrl(xUrl.trim());
+      setXUrl('');
+      await refreshAll();
+      showToast(
+        res.isArticle
+          ? 'X Article 长文抓取入库成功！'
+          : `帖子抓取完成（新增 ${res.added}，更新 ${res.updated}）`
+      );
+    } catch (err) {
+      showToast(`抓取失败: ${(err as Error).message}`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleHydrateMetadata = async () => {
+    setBusy('hydrate');
+    setHydrateProgress('准备补全...');
+    try {
+      const res = await syncService.hydrateMissingMetadata({
+        limit: 30,
+        delayMs: 250,
+        onProgress: (done, total) => setHydrateProgress(`补全中 ${done}/${total}...`),
+      });
+      await refreshAll();
+      showToast(
+        `元数据补全完成：成功 ${res.hydrated}，跳过/失败 ${res.failed}${res.remaining > 0 ? `，剩余 ${res.remaining}` : ''}`
+      );
+    } catch (err) {
+      showToast(`补全失败: ${(err as Error).message}`);
+    } finally {
+      setBusy(null);
+      setHydrateProgress(null);
+    }
+  };
 
   const handleArchiveUpload = async (file?: File) => {
     if (!file) return;
@@ -109,6 +158,51 @@ export const SyncView: React.FC = () => {
 
   return (
     <div className="space-y-4">
+      {/* 0. FxTwitter Instant URL / X Article Capture & Hydration */}
+      <section className="rounded-xl border border-indigo-200/80 bg-white p-3.5 dark:border-indigo-900/50 dark:bg-slate-900">
+        <div className="flex items-center gap-2 text-sm font-semibold">
+          <Sparkles className="h-4 w-4 text-indigo-500" />
+          FxTwitter 快速抓取与元数据补全（免费免 Key）
+        </div>
+        <p className="mt-1 text-xs text-slate-500">
+          粘贴任意公开 X 帖子或 <strong>X Article 长文</strong> 链接即可直接抓取完整正文、作者与媒体；也可用于免费补全 Archive 导入后缺失的作者与时间。
+        </p>
+
+        <form onSubmit={handleImportUrl} className="mt-2.5 flex gap-1.5">
+          <input
+            type="url"
+            data-testid="fxtwitter-url-input"
+            value={xUrl}
+            onChange={(e) => setXUrl(e.target.value)}
+            placeholder="https://x.com/username/status/..."
+            className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+          />
+          <button
+            type="submit"
+            data-testid="fxtwitter-import-btn"
+            disabled={busy !== null || !xUrl.trim()}
+            className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+          >
+            {busy === 'fxtwitter' ? '抓取中...' : '抓取入库'}
+          </button>
+        </form>
+
+        <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2.5 dark:border-slate-800">
+          <span className="text-[11px] text-slate-500">
+            待补全作者/时间的历史记录：<strong>{needsHydration}</strong> 条
+          </span>
+          <button
+            type="button"
+            data-testid="fxtwitter-hydrate-btn"
+            onClick={handleHydrateMetadata}
+            disabled={busy !== null || needsHydration === 0}
+            className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100 disabled:opacity-50 dark:border-indigo-900 dark:bg-indigo-950/50 dark:text-indigo-300"
+          >
+            {hydrateProgress ?? '补全元数据 (每次最多 30 条)'}
+          </button>
+        </div>
+      </section>
+
       {/* 1. X Archive Import */}
       <section className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center gap-2 text-sm font-semibold">
