@@ -1,23 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import ReactDOM from 'react-dom/client';
-import { Globe, PanelRightOpen, Search } from 'lucide-react';
+import { PanelRightOpen, Play, Search } from 'lucide-react';
 import '@/styles/globals.css';
 import { repo } from '@/database/repositories';
 import { searchService } from '@/core/search/searchService';
-import { syncService } from '@/core/sync/syncService';
-import type { Post, SearchResult } from '@/types/models';
+import type { SearchResult } from '@/types/models';
 import { getTweetUrl } from '@/utils/cn';
 
 const PopupApp: React.FC = () => {
-  const [stats, setStats] = useState({ posts: 0, authors: 0, tags: 0 });
+  const [postCount, setPostCount] = useState(0);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchResult[]>([]);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    void repo.getStats().then((s) =>
-      setStats({ posts: s.posts, authors: s.authors, tags: s.tags })
-    );
+    void repo.getStats().then((s) => setPostCount(s.posts));
   }, []);
 
   useEffect(() => {
@@ -39,31 +36,17 @@ const PopupApp: React.FC = () => {
     }
   };
 
-  const handleQuickCapture = async () => {
-    try {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (!tab?.id || !tab.url?.match(/^https:\/\/(x|twitter)\.com\//)) {
-        setStatusMsg('请先打开 x.com 的 Likes 页面');
-        return;
-      }
-      const res = (await chrome.tabs.sendMessage(tab.id, {
-        type: 'EXTRACT_CURRENT_PAGE',
-      })) as { posts?: Post[] } | undefined;
-      const posts = res?.posts ?? [];
-      if (posts.length === 0) {
-        setStatusMsg('当前页面未找到已加载帖子');
-        return;
-      }
-      const saved = await syncService.ingestWebCapturedPosts(posts);
-      const nextStats = await repo.getStats();
-      setStats({
-        posts: nextStats.posts,
-        authors: nextStats.authors,
-        tags: nextStats.tags,
-      });
-      setStatusMsg(`采集完成：新增 ${saved.added}，更新 ${saved.updated}`);
-    } catch {
-      setStatusMsg('采集失败，请刷新 X 页面后重试');
+  const handleAutoSync = async () => {
+    setStatusMsg('正在启动自动同步...');
+    const res = (await chrome.runtime.sendMessage({
+      type: 'START_AUTO_BROWSE_LIKES',
+      mode: 'incremental',
+    })) as { ok?: boolean; error?: string } | undefined;
+
+    if (!res?.ok) {
+      setStatusMsg(res?.error || '请先打开并登录 x.com');
+    } else {
+      await handleOpenSidePanel();
     }
   };
 
@@ -76,10 +59,17 @@ const PopupApp: React.FC = () => {
           </div>
           <span className="text-sm font-bold">X Likes Search</span>
         </div>
-        <span className="text-[11px] text-slate-500">
-          {stats.posts} 篇 · {stats.authors} 作者
-        </span>
+        <span className="text-xs text-slate-500">已存 {postCount} 条</span>
       </div>
+
+      <button
+        type="button"
+        onClick={handleAutoSync}
+        className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 py-2.5 text-xs font-semibold text-white hover:bg-blue-700"
+      >
+        <Play className="h-3.5 w-3.5 fill-current" />
+        自动浏览并同步我的点赞
+      </button>
 
       <div className="relative">
         <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
@@ -113,24 +103,14 @@ const PopupApp: React.FC = () => {
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-2">
-        <button
-          type="button"
-          onClick={handleOpenSidePanel}
-          className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-600 py-2 text-xs font-medium text-white hover:bg-blue-700"
-        >
-          <PanelRightOpen className="h-3.5 w-3.5" />
-          打开侧边工作台
-        </button>
-        <button
-          type="button"
-          onClick={handleQuickCapture}
-          className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-        >
-          <Globe className="h-3.5 w-3.5" />
-          采集当前页
-        </button>
-      </div>
+      <button
+        type="button"
+        onClick={handleOpenSidePanel}
+        className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+      >
+        <PanelRightOpen className="h-3.5 w-3.5" />
+        打开侧边栏
+      </button>
 
       {statusMsg && (
         <div className="rounded-lg bg-slate-100 px-2.5 py-1.5 text-center text-[11px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">

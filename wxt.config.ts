@@ -11,8 +11,8 @@ export default defineConfig({
   }),
   manifest: {
     name: 'X Likes Search',
-    description: 'Your personal local-first X (Twitter) likes knowledge engine with full-text search, AI Q&A, and MCP support.',
-    version: '0.1.0',
+    description: 'Your personal local-first X (Twitter) likes knowledge engine with auto-browse sync, full-text search, AI Q&A, and MCP support.',
+    version: '0.2.0',
     permissions: [
       'storage',
       'alarms',

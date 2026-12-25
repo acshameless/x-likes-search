@@ -55,12 +55,13 @@ async function main() {
       waitUntil: 'networkidle',
     });
 
-    // 1. Verify Side Panel header
+    // 1. Verify simplified Side Panel header & primary auto-browse button
     await page.getByText('X Likes Search').first().waitFor({ timeout: 10000 });
-    console.log('[E2E] Side Panel loaded');
+    await page.getByTestId('auto-browse-btn').waitFor({ timeout: 5000 });
+    console.log('[E2E] Simplified Side Panel loaded with Auto-Browse button');
 
-    // 2. Navigate to Sync tab and capture a REAL public tweet via FxTwitter API
-    await page.getByRole('button', { name: '同步', exact: true }).click();
+    // 2. Navigate to 更多 -> 导入/链接 and capture a REAL public tweet via FxTwitter API
+    await page.getByRole('button', { name: '更多' }).click();
     const urlInput = page.getByTestId('fxtwitter-url-input');
     await urlInput.fill('https://x.com/jack/status/20');
     await page.getByTestId('fxtwitter-import-btn').click();
@@ -69,9 +70,9 @@ async function main() {
     await page.getByText(/帖子抓取完成|X Article/).waitFor({ timeout: 15000 });
     console.log('[E2E] Live FxTwitter capture succeeded for https://x.com/jack/status/20');
 
-    // 3. Switch to Search tab and verify full-text search finds the captured tweet in IndexedDB
+    // 3. Switch back to 搜索 home and verify full-text search finds the captured tweet in IndexedDB
     await page.getByRole('button', { name: '搜索', exact: true }).click();
-    const searchInput = page.locator('input[placeholder*="BGM0504"]');
+    const searchInput = page.getByTestId('main-search-input');
     await searchInput.fill('twttr');
 
     await page.locator('article').getByText('@jack').first().waitFor({ timeout: 10000 });
@@ -79,11 +80,10 @@ async function main() {
     assert.match(bodyText.toLowerCase(), /just setting up my twttr/);
     console.log('[E2E] Search verified: @jack + "just setting up my twttr" rendered in DOM');
 
-    // 4. Switch to Dashboard and verify stats updated
-    await page.getByRole('button', { name: '概览', exact: true }).click();
-    const dashText = await page.locator('main').innerText();
-    assert.match(dashText, /1\s+已索引帖子/);
-    console.log('[E2E] Dashboard stats verified (1 indexed post)');
+    // 4. Verify header badge shows "1 条"
+    const headerText = await page.locator('header').innerText();
+    assert.match(headerText, /1\s*条/);
+    console.log('[E2E] Header count badge verified (1 条)');
 
     console.log('[E2E] ALL CHECKS PASSED!');
   } finally {
