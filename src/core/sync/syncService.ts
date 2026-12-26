@@ -1,4 +1,5 @@
 import {
+  fetchThreadViaFxTwitter,
   fetchTweetViaFxTwitter,
   parseXStatusUrl,
   type FetchLike,
@@ -18,7 +19,7 @@ import {
 } from '@/core/auth/oauth';
 import { getSettings } from '@/core/settings/settingsService';
 import { KnowledgeRepository, repo } from '@/database/repositories';
-import type { Post, SyncJob } from '@/types/models';
+import type { CollectionKind, Post, SyncJob } from '@/types/models';
 
 export interface SyncResult {
   jobId: string;
@@ -252,7 +253,10 @@ export class SyncService {
     }
   }
 
-  async ingestWebCapturedPosts(posts: Post[]): Promise<ImportResult> {
+  async ingestWebCapturedPosts(
+    posts: Post[],
+    options: { collection?: CollectionKind; autoTag?: string } = {}
+  ): Promise<ImportResult> {
     const job = await this.repository.createSyncJob('web_capture', 'capture');
     try {
       const res = await this.repository.upsertPostsAndLikes(
@@ -260,8 +264,16 @@ export class SyncService {
           post,
           likedAt: null,
           source: 'web_capture' as const,
+          collection: options.collection ?? 'like',
         }))
       );
+
+      if (options.autoTag?.trim()) {
+        const tag = await this.repository.ensureTag(options.autoTag.trim(), false);
+        for (const p of posts) {
+          await this.repository.attachTag(p.id, tag.id);
+        }
+      }
 
       await this.repository.finishSyncJob(job.id, {
         status: 'completed',
@@ -282,6 +294,37 @@ export class SyncService {
       });
       throw err;
     }
+  }
+
+  /**
+   * Reconstructs a full multi-tweet Thread via FxTwitter upward self-reply traversal.
+   */
+  async reconstructThread(
+    postId: string,
+    fetchImpl: FetchLike = fetch
+  ): Promise<{ partsCount: number; postId: string }> {
+    const existing = await this.repository.getEnrichedPost(postId);
+    const username = existing?.post.author.username ?? 'i';
+    const thread = await fetchThreadViaFxTwitter(postId, username, fetchImpl);
+    if (!thread.ok || !thread.post) {
+      throw new Error(thread.error ?? '未能还原该 Thread');
+    }
+
+    await this.repository.upsertPostsAndLikes([
+      {
+        post: thread.post,
+        likedAt: existing?.like?.likedAt ?? null,
+        source: existing?.like?.source ?? 'web_capture',
+        collection: existing?.post.collections?.[0] ?? 'like',
+      },
+    ]);
+
+    if (thread.parts.length > 1) {
+      const tag = await this.repository.ensureTag('Thread', true, '#06b6d4');
+      await this.repository.attachTag(thread.post.id, tag.id);
+    }
+
+    return { partsCount: thread.parts.length, postId: thread.post.id };
   }
 
   /**

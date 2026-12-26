@@ -30,6 +30,10 @@ export async function saveSettings(partial: Partial<AppSettings>): Promise<AppSe
   const next = mergeSettings({
     xApi: { ...current.xApi, ...(partial.xApi ?? {}) },
     ai: { ...current.ai, ...(partial.ai ?? {}) },
+    integrations: {
+      ...(current.integrations ?? DEFAULT_SETTINGS.integrations!),
+      ...(partial.integrations ?? {}),
+    },
     ui: { ...current.ui, ...(partial.ui ?? {}) },
   });
 
@@ -45,6 +49,10 @@ function mergeSettings(saved?: Partial<AppSettings>): AppSettings {
   return {
     xApi: { ...DEFAULT_SETTINGS.xApi, ...(saved?.xApi ?? {}) },
     ai: { ...DEFAULT_SETTINGS.ai, ...(saved?.ai ?? {}) },
+    integrations: {
+      ...DEFAULT_SETTINGS.integrations!,
+      ...(saved?.integrations ?? {}),
+    },
     ui: { ...DEFAULT_SETTINGS.ui, ...(saved?.ui ?? {}) },
   };
 }

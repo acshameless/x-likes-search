@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  fetchThreadViaFxTwitter,
   fetchTweetViaFxTwitter,
   parseXStatusUrl,
   type FetchLike,
 } from '@/adapters/fxtwitter/client';
+import {
+  formatBundleForAI,
+  formatForNowledgeMem,
+  formatPostAsClipHtml,
+  formatPostAsMarkdown,
+} from '@/core/integrations/exporters';
 import { XLikesDatabase } from '@/database/schema';
 import { KnowledgeRepository } from '@/database/repositories';
 import { SyncService } from '@/core/sync/syncService';
@@ -61,9 +68,72 @@ describe('FxTwitter adapter & SyncService hydration', () => {
     expect(res.ok).toBe(true);
     expect(res.isArticle).toBe(false);
     expect(res.post?.author.username).toBe('alicedev');
-    expect(res.post?.text).toContain('Quoting @bob: Original quoted insight');
+    expect(res.post?.quote?.authorUsername).toBe('bob');
+    expect(res.post?.quote?.text).toBe('Original quoted insight');
     expect(res.post?.media).toHaveLength(1);
     expect(res.post?.createdAt).toBe(new Date(1766678400 * 1000).toISOString());
+  });
+
+  it('reconstructs a multi-tweet self-reply Thread chronologically and exports Markdown / Clip HTML / AI Bundle', async () => {
+    const tweetsById: Record<string, unknown> = {
+      '501': {
+        id: '501',
+        text: 'Thread start: why local-first wins',
+        created_timestamp: 1766678400,
+        author: { id: 'u1', name: 'Alice', screen_name: 'alice' },
+        replying_to: null,
+        replying_to_status: null,
+      },
+      '502': {
+        id: '502',
+        text: 'Second point: zero server cost',
+        created_timestamp: 1766678460,
+        author: { id: 'u1', name: 'Alice', screen_name: 'alice' },
+        replying_to: 'alice',
+        replying_to_status: '501',
+      },
+      '503': {
+        id: '503',
+        text: 'Final point: own your data forever',
+        created_timestamp: 1766678520,
+        author: { id: 'u1', name: 'Alice', screen_name: 'alice' },
+        replying_to: 'alice',
+        replying_to_status: '502',
+      },
+    };
+
+    const threadFetcher: FetchLike = (async (url: string | URL | Request) => {
+      const m = String(url).match(/\/status\/(\d+)/);
+      const id = m?.[1] ?? '';
+      return new Response(
+        JSON.stringify({ code: 200, message: 'OK', tweet: tweetsById[id] }),
+        { status: 200 }
+      );
+    }) as unknown as FetchLike;
+
+    const result = await fetchThreadViaFxTwitter('503', 'alice', threadFetcher);
+    expect(result.ok).toBe(true);
+    expect(result.parts).toHaveLength(3);
+    expect(result.parts[0].id).toBe('501');
+    expect(result.parts[2].id).toBe('503');
+    expect(result.post?.text).toContain('1/3');
+    expect(result.post?.text).toContain('3/3');
+
+    const enriched = { post: result.post!, tags: [] };
+    const md = formatPostAsMarkdown(enriched);
+    expect(md).toContain('# Thread by @alice (3 posts)');
+    expect(md).toContain('### 1/3');
+
+    const clipHtml = formatPostAsClipHtml(enriched);
+    expect(clipHtml).toContain('Page saved with SingleFile');
+    expect(clipHtml).toContain('url: https://x.com/alice/status/503');
+
+    const aiBundle = formatBundleForAI([enriched], 'local-first');
+    expect(aiBundle).toContain('# X Knowledge Context Bundle');
+    expect(aiBundle).toContain('Search Query');
+
+    const nmem = formatForNowledgeMem(enriched);
+    expect(nmem).toContain('Source: https://x.com/alice/status/503');
   });
 
   it('extracts X Article title, blocks, and cover image and auto-tags #X-Article', async () => {

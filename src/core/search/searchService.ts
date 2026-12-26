@@ -22,9 +22,13 @@ interface IndexedDoc {
 
 export function buildSearchableText(item: EnrichedPost): string {
   return [
+    item.post.articleTitle ?? '',
     item.post.text,
     item.post.author.username,
     item.post.author.name,
+    item.post.quote?.text ?? '',
+    item.post.quote?.authorUsername ?? '',
+    item.post.threadPosts?.map((p) => p.text).join('\n') ?? '',
     item.tags.map((t) => t.name).join(' '),
     item.note?.content ?? '',
     item.post.aiExtraction?.summary ?? '',

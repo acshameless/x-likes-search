@@ -2,6 +2,7 @@ import { db, type XLikesDatabase } from '@/database/schema';
 import type {
   AIExtraction,
   AuthorRecord,
+  CollectionKind,
   EmbeddingRecord,
   EnrichedPost,
   LikeRecord,
@@ -12,6 +13,7 @@ import type {
   SearchHistoryItem,
   SyncJob,
   Tag,
+  WatchlistSource,
 } from '@/types/models';
 import { generateId } from '@/utils/hash';
 
@@ -39,6 +41,7 @@ export class KnowledgeRepository {
       post: Post;
       likedAt?: string | null;
       source: LikeSource;
+      collection?: CollectionKind;
     }>
   ): Promise<UpsertBatchResult> {
     const now = new Date().toISOString();
@@ -50,12 +53,27 @@ export class KnowledgeRepository {
       [this.database.posts, this.database.likes, this.database.authors],
       async () => {
         for (const item of items) {
+          const incomingCollections = new Set<CollectionKind>(
+            item.post.collections ?? []
+          );
+          if (item.collection) incomingCollections.add(item.collection);
+          if (incomingCollections.size === 0) incomingCollections.add('like');
+
           const existingPost = await this.database.posts.get(item.post.id);
           if (!existingPost) {
-            await this.database.posts.put(item.post);
+            await this.database.posts.put({
+              ...item.post,
+              collections: Array.from(incomingCollections),
+            });
             added++;
           } else {
-            // Merge carefully: never lose existing bookmark, AI extraction, or richer metadata
+            const mergedCollections = Array.from(
+              new Set<CollectionKind>([
+                ...(existingPost.collections ?? ['like']),
+                ...incomingCollections,
+              ])
+            );
+            // Merge carefully: never lose existing bookmark, AI extraction, quote, thread, or richer metadata
             const mergedPost: Post = {
               ...existingPost,
               ...item.post,
@@ -87,6 +105,15 @@ export class KnowledgeRepository {
                   : existingPost.media,
               urls:
                 item.post.urls.length > 0 ? item.post.urls : existingPost.urls,
+              quote: item.post.quote ?? existingPost.quote,
+              threadPosts:
+                (item.post.threadPosts?.length ?? 0) >=
+                (existingPost.threadPosts?.length ?? 0)
+                  ? item.post.threadPosts ?? existingPost.threadPosts
+                  : existingPost.threadPosts,
+              isArticle: item.post.isArticle ?? existingPost.isArticle,
+              articleTitle: item.post.articleTitle ?? existingPost.articleTitle,
+              collections: mergedCollections,
               isBookmarked: existingPost.isBookmarked,
               aiExtraction: existingPost.aiExtraction ?? item.post.aiExtraction,
             };
@@ -367,6 +394,38 @@ export class KnowledgeRepository {
 
   async getAllAuthors(): Promise<AuthorRecord[]> {
     return this.database.authors.orderBy('username').toArray();
+  }
+
+  async listWatchlists(): Promise<WatchlistSource[]> {
+    return this.database.watchlists.orderBy('createdAt').reverse().toArray();
+  }
+
+  async saveWatchlist(input: {
+    name: string;
+    kind: 'profile' | 'list';
+    target: string;
+    tagName: string;
+  }): Promise<WatchlistSource> {
+    const item: WatchlistSource = {
+      id: generateId('wl'),
+      name: input.name.trim(),
+      kind: input.kind,
+      target: input.target.trim().replace(/^@/, ''),
+      tagName: input.tagName.trim() || input.name.trim(),
+      createdAt: new Date().toISOString(),
+    };
+    await this.database.watchlists.put(item);
+    return item;
+  }
+
+  async markWatchlistSynced(id: string): Promise<void> {
+    await this.database.watchlists.update(id, {
+      lastSyncedAt: new Date().toISOString(),
+    });
+  }
+
+  async deleteWatchlist(id: string): Promise<void> {
+    await this.database.watchlists.delete(id);
   }
 
   async clearAll(): Promise<void> {

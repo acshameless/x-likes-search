@@ -1,6 +1,6 @@
 {
   "name": "x-likes-search",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Local-first Chrome extension & MCP knowledge engine for searching and organizing your X (Twitter) likes.",
   "type": "module",

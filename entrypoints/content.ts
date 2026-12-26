@@ -96,11 +96,13 @@ function sleep(ms: number): Promise<void> {
 }
 
 function saveBatchToBackground(
-  posts: Post[]
+  posts: Post[],
+  collection?: string,
+  autoTag?: string
 ): Promise<{ added: number; updated: number }> {
   return new Promise((resolve) => {
     chrome.runtime.sendMessage(
-      { type: 'SAVE_CAPTURED_POSTS', posts },
+      { type: 'SAVE_CAPTURED_POSTS', posts, collection, autoTag },
       (res) => {
         if (res?.ok && res.result) {
           resolve({
@@ -115,8 +117,13 @@ function saveBatchToBackground(
   });
 }
 
-async function runAutoScroll(mode: 'incremental' | 'full', maxTweets = 2000) {
+async function runAutoScroll(
+  mode: 'incremental' | 'full',
+  options: { maxTweets?: number; collection?: string; autoTag?: string; label?: string } = {}
+) {
   if (state.running) return;
+  const maxTweets = options.maxTweets ?? 2000;
+  const label = options.label ?? '点赞历史';
 
   stopRequested = false;
   state = {
@@ -125,7 +132,7 @@ async function runAutoScroll(mode: 'incremental' | 'full', maxTweets = 2000) {
     scanned: 0,
     added: 0,
     updated: 0,
-    message: '正在自动浏览点赞历史...',
+    message: `正在自动浏览${label}...`,
   };
   broadcastProgress();
 
@@ -134,7 +141,6 @@ async function runAutoScroll(mode: 'incremental' | 'full', maxTweets = 2000) {
   let consecutiveAllExistingRounds = 0;
 
   try {
-    // Wait briefly for initial tweets to appear after page navigation
     for (let w = 0; w < 10 && !stopRequested; w++) {
       if (document.querySelector('article[data-testid="tweet"]')) break;
       await sleep(500);
@@ -147,11 +153,15 @@ async function runAutoScroll(mode: 'incremental' | 'full', maxTweets = 2000) {
       if (freshPosts.length > 0) {
         idleRounds = 0;
         freshPosts.forEach((p) => seenThisRun.add(p.id));
-        const res = await saveBatchToBackground(freshPosts);
+        const res = await saveBatchToBackground(
+          freshPosts,
+          options.collection,
+          options.autoTag
+        );
         state.scanned = seenThisRun.size;
         state.added += res.added;
         state.updated += res.updated;
-        state.message = '正在自动浏览点赞历史...';
+        state.message = `正在自动浏览${label}...`;
         broadcastProgress();
 
         if (mode === 'incremental') {
@@ -167,7 +177,7 @@ async function runAutoScroll(mode: 'incremental' | 'full', maxTweets = 2000) {
         }
       } else {
         idleRounds++;
-        state.message = `等待加载更多点赞 (${idleRounds}/4)...`;
+        state.message = `等待加载更多内容 (${idleRounds}/4)...`;
         broadcastProgress();
         if (idleRounds >= 4) {
           state.message = '已到达页面底部，采集完成';
@@ -175,7 +185,6 @@ async function runAutoScroll(mode: 'incremental' | 'full', maxTweets = 2000) {
         }
       }
 
-      // Smooth human-paced scroll
       const step = Math.max(700, Math.floor(window.innerHeight * 0.85));
       window.scrollBy({ top: step, behavior: 'smooth' });
       await sleep(1600);
@@ -253,7 +262,12 @@ export default defineContentScript({
 
       if (message?.type === 'START_AUTO_SCROLL') {
         const mode = message.mode === 'full' ? 'full' : 'incremental';
-        void runAutoScroll(mode, message.maxTweets ?? 2000);
+        void runAutoScroll(mode, {
+          maxTweets: message.maxTweets ?? 2000,
+          collection: message.collection,
+          autoTag: message.autoTag,
+          label: message.label,
+        });
         sendResponse({ ok: true, state: { ...state } });
         return true;
       }

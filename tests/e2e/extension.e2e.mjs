@@ -80,10 +80,15 @@ async function main() {
     assert.match(bodyText.toLowerCase(), /just setting up my twttr/);
     console.log('[E2E] Search verified: @jack + "just setting up my twttr" rendered in DOM');
 
-    // 4. Verify header badge shows "1 条"
+    // 4. Verify header badge shows "1 条" and ReaderModal opens cleanly
     const headerText = await page.locator('header').innerText();
     assert.match(headerText, /1\s*条/);
-    console.log('[E2E] Header count badge verified (1 条)');
+    await page.getByTestId('open-reader-btn').first().click();
+    await page.getByTestId('reader-modal').waitFor({ timeout: 5000 });
+    const modalText = await page.getByTestId('reader-modal').innerText();
+    assert.match(modalText, /推至 clip\.shameless\.top/);
+    assert.match(modalText, /Nowledge Mem/);
+    console.log('[E2E] ReaderModal + clip.shameless.top + Nowledge Mem controls verified');
 
     console.log('[E2E] ALL CHECKS PASSED!');
   } finally {

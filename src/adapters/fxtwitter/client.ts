@@ -1,5 +1,6 @@
-import type { MediaItem, Post } from '@/types/models';
+import type { MediaItem, Post, QuotedPost, ThreadPart } from '@/types/models';
 import { computeContentHash } from '@/utils/hash';
+import { getTweetUrl } from '@/utils/cn';
 
 const FXTWITTER_API_BASE = 'https://api.fxtwitter.com';
 const X_STATUS_URL_REGEX =
@@ -33,13 +34,15 @@ interface FxTwitterArticle {
   };
 }
 
-interface FxTwitterTweet {
+export interface FxTwitterTweet {
   id?: string;
   url?: string;
   text?: string;
   created_at?: string;
   created_timestamp?: number;
   lang?: string;
+  replying_to?: string | null;
+  replying_to_status?: string | null;
   author?: {
     id?: string;
     name?: string;
@@ -64,7 +67,15 @@ export interface FxTwitterFetchResult {
   ok: boolean;
   status: number;
   post?: Post;
+  rawTweet?: FxTwitterTweet;
   isArticle?: boolean;
+  error?: string;
+}
+
+export interface ThreadFetchResult {
+  ok: boolean;
+  parts: ThreadPart[];
+  post?: Post;
   error?: string;
 }
 
@@ -77,6 +88,38 @@ export function parseXStatusUrl(
     username: match[1],
     tweetId: match[2],
   };
+}
+
+function parseTimestamp(tweet: FxTwitterTweet): string | undefined {
+  if (typeof tweet.created_timestamp === 'number' && tweet.created_timestamp > 0) {
+    return new Date(tweet.created_timestamp * 1000).toISOString();
+  }
+  if (tweet.created_at) {
+    const d = new Date(tweet.created_at);
+    if (!Number.isNaN(d.getTime())) {
+      return d.toISOString();
+    }
+  }
+  return undefined;
+}
+
+function extractMedia(tweet: FxTwitterTweet): MediaItem[] {
+  const media: MediaItem[] = [];
+  for (const photo of tweet.media?.photos ?? []) {
+    if (photo.url) media.push({ type: 'photo', url: photo.url });
+  }
+  for (const video of tweet.media?.videos ?? []) {
+    media.push({
+      type: video.type === 'gif' ? 'gif' : 'video',
+      url: video.url,
+      previewUrl: video.thumbnail_url,
+    });
+  }
+  const coverUrl = tweet.article?.cover_media?.media_info?.original_img_url;
+  if (coverUrl && !media.some((m) => m.url === coverUrl)) {
+    media.push({ type: 'photo', url: coverUrl });
+  }
+  return media;
 }
 
 function extractArticleText(article: FxTwitterArticle): string {
@@ -102,6 +145,23 @@ function extractUrlsFromText(text: string): string[] {
   return Array.from(new Set(matches));
 }
 
+function extractQuotedPost(quote?: FxTwitterTweet): QuotedPost | undefined {
+  if (!quote) return undefined;
+  const qText = (quote.text ?? '').trim();
+  if (!qText && !quote.article) return undefined;
+  const qUser = quote.author?.screen_name || 'unknown';
+  const qName = quote.author?.name || qUser;
+  return {
+    id: quote.id,
+    text: quote.article ? extractArticleText(quote.article) : qText,
+    authorName: qName,
+    authorUsername: qUser,
+    createdAt: parseTimestamp(quote),
+    media: extractMedia(quote),
+    url: quote.id ? getTweetUrl(quote.id, qUser) : quote.url,
+  };
+}
+
 export function normalizeFxTwitterTweet(
   tweet: FxTwitterTweet,
   fallbackId: string
@@ -112,6 +172,7 @@ export function normalizeFxTwitterTweet(
   const authorId = tweet.author?.id || `user_${username.toLowerCase()}`;
 
   const isArticle = Boolean(tweet.article);
+  const articleTitle = tweet.article?.title?.trim();
   const articleText = tweet.article ? extractArticleText(tweet.article) : '';
   const baseText = (tweet.text ?? '').trim();
 
@@ -121,41 +182,14 @@ export function normalizeFxTwitterTweet(
       : articleText
     : baseText;
 
-  if (tweet.quote?.text) {
-    const qUser = tweet.quote.author?.screen_name ?? 'unknown';
-    fullText = `${fullText}\n\n> Quoting @${qUser}: ${tweet.quote.text.trim()}`.trim();
-  }
+  const quote = extractQuotedPost(tweet.quote);
 
   if (!fullText) {
     fullText = `[Tweet ${id}]`;
   }
 
-  let createdAt: string | undefined;
-  if (typeof tweet.created_timestamp === 'number' && tweet.created_timestamp > 0) {
-    createdAt = new Date(tweet.created_timestamp * 1000).toISOString();
-  } else if (tweet.created_at) {
-    const d = new Date(tweet.created_at);
-    if (!Number.isNaN(d.getTime())) {
-      createdAt = d.toISOString();
-    }
-  }
-
-  const media: MediaItem[] = [];
-  for (const photo of tweet.media?.photos ?? []) {
-    if (photo.url) media.push({ type: 'photo', url: photo.url });
-  }
-  for (const video of tweet.media?.videos ?? []) {
-    media.push({
-      type: video.type === 'gif' ? 'gif' : 'video',
-      url: video.url,
-      previewUrl: video.thumbnail_url,
-    });
-  }
-  const coverUrl = tweet.article?.cover_media?.media_info?.original_img_url;
-  if (coverUrl && !media.some((m) => m.url === coverUrl)) {
-    media.push({ type: 'photo', url: coverUrl });
-  }
-
+  const createdAt = parseTimestamp(tweet);
+  const media = extractMedia(tweet);
   const urls = extractUrlsFromText(fullText);
 
   const post: Post = {
@@ -174,6 +208,9 @@ export function normalizeFxTwitterTweet(
     contentHash: computeContentHash(`${id}:${fullText}`),
     rawData: tweet,
     isBookmarked: false,
+    quote,
+    isArticle,
+    articleTitle,
   };
 
   return { post, isArticle };
@@ -181,10 +218,6 @@ export function normalizeFxTwitterTweet(
 
 export type FetchLike = typeof fetch;
 
-/**
- * Fetches a single public X post or X Article via the open-source FxTwitter API.
- * Free, no API key required. Please respect polite rate limits.
- */
 export async function fetchTweetViaFxTwitter(
   tweetId: string,
   username = 'i',
@@ -199,7 +232,7 @@ export async function fetchTweetViaFxTwitter(
       method: 'GET',
       headers: {
         Accept: 'application/json',
-        'User-Agent': 'XLikesSearch/0.1 (+https://github.com/acshameless/x-likes-search)',
+        'User-Agent': 'XLikesSearch/0.3 (+https://xlikes.shameless.top)',
       },
     });
 
@@ -230,6 +263,7 @@ export async function fetchTweetViaFxTwitter(
       ok: true,
       status: 200,
       post,
+      rawTweet: body.tweet,
       isArticle,
     };
   } catch (err) {
@@ -239,4 +273,90 @@ export async function fetchTweetViaFxTwitter(
       error: (err as Error).message || 'Network error calling FxTwitter API.',
     };
   }
+}
+
+/**
+ * Reconstructs a self-reply Thread by walking `replying_to_status` upward
+ * while the parent tweet belongs to the same author (cycle-safe, maxDepth=25).
+ */
+export async function fetchThreadViaFxTwitter(
+  tweetId: string,
+  username = 'i',
+  fetchImpl: FetchLike = fetch,
+  maxDepth = 25
+): Promise<ThreadFetchResult> {
+  const chain: Array<{ post: Post; raw: FxTwitterTweet }> = [];
+  const visited = new Set<string>();
+
+  let currentId: string | null | undefined = tweetId;
+  let currentUser = username;
+  let rootAuthorLower: string | null = null;
+
+  while (currentId && !visited.has(currentId) && chain.length < maxDepth) {
+    visited.add(currentId);
+    const res = await fetchTweetViaFxTwitter(currentId, currentUser, fetchImpl);
+    if (!res.ok || !res.post || !res.rawTweet) {
+      if (chain.length === 0) {
+        return { ok: false, parts: [], error: res.error };
+      }
+      break;
+    }
+
+    const authorLower = res.post.author.username.toLowerCase();
+    if (!rootAuthorLower) {
+      rootAuthorLower = authorLower;
+    } else if (authorLower !== rootAuthorLower) {
+      // Stop when climbing into a different author's parent tweet
+      break;
+    }
+
+    chain.push({ post: res.post, raw: res.rawTweet });
+
+    const parentId = res.rawTweet.replying_to_status;
+    const parentUser = res.rawTweet.replying_to;
+    if (
+      parentId &&
+      (!parentUser || parentUser.toLowerCase() === rootAuthorLower)
+    ) {
+      currentId = parentId;
+      currentUser = res.post.author.username;
+    } else {
+      break;
+    }
+  }
+
+  // Reverse into chronological order (1/N -> N/N)
+  chain.reverse();
+  const parts: ThreadPart[] = chain.map((c) => ({
+    id: c.post.id,
+    text: c.post.text,
+    createdAt: c.post.createdAt,
+    media: c.post.media,
+  }));
+
+  const target = chain[chain.length - 1].post;
+  const combinedText =
+    parts.length > 1
+      ? parts.map((p, idx) => `${idx + 1}/${parts.length}\n${p.text}`).join('\n\n---\n\n')
+      : target.text;
+
+  const mergedMedia = Array.from(
+    new Map(
+      chain.flatMap((c) => c.post.media).map((m) => [m.url ?? Math.random().toString(), m])
+    ).values()
+  );
+
+  const mergedPost: Post = {
+    ...target,
+    text: combinedText,
+    media: mergedMedia,
+    threadPosts: parts,
+    contentHash: computeContentHash(`${target.id}:${combinedText}`),
+  };
+
+  return {
+    ok: true,
+    parts,
+    post: mergedPost,
+  };
 }

@@ -28,6 +28,30 @@ export const AIExtractionSchema = z.object({
 
 export type AIExtraction = z.infer<typeof AIExtractionSchema>;
 
+export const QuotedPostSchema = z.object({
+  id: z.string().optional(),
+  text: z.string(),
+  authorName: z.string(),
+  authorUsername: z.string(),
+  createdAt: z.string().optional(),
+  media: z.array(MediaItemSchema).default([]),
+  url: z.string().optional(),
+});
+
+export type QuotedPost = z.infer<typeof QuotedPostSchema>;
+
+export const ThreadPartSchema = z.object({
+  id: z.string(),
+  text: z.string(),
+  createdAt: z.string().optional(),
+  media: z.array(MediaItemSchema).default([]),
+});
+
+export type ThreadPart = z.infer<typeof ThreadPartSchema>;
+
+export const CollectionKindSchema = z.enum(['like', 'bookmark', 'watchlist', 'manual']);
+export type CollectionKind = z.infer<typeof CollectionKindSchema>;
+
 export const PostSchema = z.object({
   id: z.string(),
   text: z.string(),
@@ -41,9 +65,28 @@ export const PostSchema = z.object({
   rawData: z.unknown().optional(),
   isBookmarked: z.boolean().default(false),
   aiExtraction: AIExtractionSchema.optional(),
+  /** Structured quoted tweet context */
+  quote: QuotedPostSchema.optional(),
+  /** Ordered parts when a multi-tweet thread has been reconstructed */
+  threadPosts: z.array(ThreadPartSchema).optional(),
+  /** Set when post is an X Article */
+  isArticle: z.boolean().optional(),
+  articleTitle: z.string().optional(),
+  /** Which collections this post belongs to (e.g. like, bookmark, watchlist) */
+  collections: z.array(CollectionKindSchema).optional(),
 });
 
 export type Post = z.infer<typeof PostSchema>;
+
+export interface WatchlistSource {
+  id: string;
+  name: string;
+  kind: 'profile' | 'list';
+  target: string; // username (without @) or full x.com/i/lists/<id> URL
+  tagName: string;
+  lastSyncedAt?: string;
+  createdAt: string;
+}
 
 export const LikeSourceSchema = z.enum(['x_api', 'archive', 'web_capture']);
 export type LikeSource = z.infer<typeof LikeSourceSchema>;
@@ -180,6 +223,12 @@ export interface AppSettings {
     embeddingModel: string;
     useRemoteEmbeddings: boolean;
   };
+  integrations?: {
+    clipGithubRepo: string;
+    clipGithubToken: string;
+    nowledgeMemUrl: string;
+    nowledgeMemToken: string;
+  };
   ui: {
     theme: 'system' | 'light' | 'dark';
   };
@@ -199,6 +248,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
     chatModel: 'gpt-4o-mini',
     embeddingModel: 'text-embedding-3-small',
     useRemoteEmbeddings: false,
+  },
+  integrations: {
+    clipGithubRepo: 'acshameless/ai-blog-pipeline',
+    clipGithubToken: '',
+    nowledgeMemUrl: 'http://127.0.0.1:14242',
+    nowledgeMemToken: '',
   },
   ui: {
     theme: 'system',

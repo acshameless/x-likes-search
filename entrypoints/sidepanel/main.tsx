@@ -1,25 +1,32 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import {
   Bookmark,
+  CheckSquare,
+  Copy,
   Play,
   Search,
   Settings,
   Sparkles,
   Square,
   Upload,
+  Users,
 } from 'lucide-react';
 import '@/styles/globals.css';
 import { useAppStore } from '@/stores/useAppStore';
 import { PostCard } from '@/components/PostCard';
 import { BookmarksView } from '@/features/bookmarks/BookmarksView';
+import { WatchlistView } from '@/features/watchlist/WatchlistView';
 import { SyncView } from '@/features/sync/SyncView';
 import { AIChatView } from '@/features/ai-chat/AIChatView';
 import { SettingsView } from '@/features/settings/SettingsView';
+import { formatBundleForAI } from '@/core/integrations/exporters';
 import { cn } from '@/utils/cn';
 
 type SimpleView = 'home' | 'bookmarks' | 'tools';
-type ToolSubTab = 'sync' | 'ai' | 'settings';
+type ToolSubTab = 'watchlist' | 'sync' | 'ai' | 'settings';
+type BrowseTarget = 'likes' | 'bookmarks' | 'current';
+type CollectionFilter = 'all' | 'like' | 'bookmark' | 'article';
 
 interface AutoScrollProgress {
   running: boolean;
@@ -28,6 +35,12 @@ interface AutoScrollProgress {
   updated: number;
   message: string;
 }
+
+const TARGET_LABELS: Record<BrowseTarget, string> = {
+  likes: '自动同步我的点赞',
+  bookmarks: '自动同步我的书签',
+  current: '自动采集当前 X 页面',
+};
 
 const SidePanelApp: React.FC = () => {
   const {
@@ -44,7 +57,11 @@ const SidePanelApp: React.FC = () => {
 
   const [view, setView] = useState<SimpleView>('home');
   const [toolTab, setToolTab] = useState<ToolSubTab>('sync');
+  const [browseTarget, setBrowseTarget] = useState<BrowseTarget>('likes');
   const [scrollMode, setScrollMode] = useState<'incremental' | 'full'>('incremental');
+  const [colFilter, setColFilter] = useState<CollectionFilter>('all');
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [starting, setStarting] = useState(false);
   const [progress, setProgress] = useState<AutoScrollProgress>({
     running: false,
@@ -58,7 +75,6 @@ const SidePanelApp: React.FC = () => {
     void refreshAll();
   }, [refreshAll]);
 
-  // Debounced instant search
   useEffect(() => {
     const t = setTimeout(() => {
       void runSearch(query, { sort: 'created_at', mode: 'fulltext' });
@@ -66,7 +82,6 @@ const SidePanelApp: React.FC = () => {
     return () => clearTimeout(t);
   }, [query, runSearch]);
 
-  // Listen for live auto-scroll progress from content script
   useEffect(() => {
     if (typeof chrome === 'undefined' || !chrome.runtime?.onMessage) return;
     const listener = (message: { type?: string; state?: AutoScrollProgress }) => {
@@ -79,6 +94,43 @@ const SidePanelApp: React.FC = () => {
     return () => chrome.runtime.onMessage.removeListener(listener);
   }, [refreshAll]);
 
+  const filteredResults = useMemo(() => {
+    if (colFilter === 'all') return results;
+    if (colFilter === 'article') {
+      return results.filter(
+        (r) => r.post.isArticle || (r.post.threadPosts?.length ?? 0) > 1
+      );
+    }
+    return results.filter((r) =>
+      (r.post.collections ?? ['like']).includes(colFilter)
+    );
+  }, [results, colFilter]);
+
+  const handleToggleSelect = (postId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(postId)) next.delete(postId);
+      else next.add(postId);
+      return next;
+    });
+  };
+
+  const handleCopyForAI = async () => {
+    const picked =
+      selectedIds.size > 0
+        ? filteredResults.filter((r) => selectedIds.has(r.post.id))
+        : filteredResults.slice(0, 20);
+
+    if (picked.length === 0) {
+      showToast('当前没有可打包的帖子');
+      return;
+    }
+
+    const bundle = formatBundleForAI(picked, query);
+    await navigator.clipboard.writeText(bundle);
+    showToast(`已打包 ${picked.length} 条帖子为 AI 研报上下文（已复制）`);
+  };
+
   const handleStartAutoBrowse = async () => {
     if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) {
       showToast('请在 Chrome 扩展环境中使用自动同步');
@@ -88,6 +140,7 @@ const SidePanelApp: React.FC = () => {
     try {
       const res = (await chrome.runtime.sendMessage({
         type: 'START_AUTO_BROWSE_LIKES',
+        target: browseTarget,
         mode: scrollMode,
       })) as { ok?: boolean; error?: string } | undefined;
 
@@ -97,7 +150,7 @@ const SidePanelApp: React.FC = () => {
         setProgress((p) => ({
           ...p,
           running: true,
-          message: '正在打开点赞页并开始自动浏览...',
+          message: `正在打开页面并${TARGET_LABELS[browseTarget]}...`,
         }));
       }
     } catch (err) {
@@ -159,7 +212,7 @@ const SidePanelApp: React.FC = () => {
             <button
               type="button"
               onClick={() => setView('tools')}
-              title="导入、AI 与设置"
+              title="专题追踪、导入、AI 与设置"
               className={cn(
                 'inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium transition',
                 view === 'tools'
@@ -178,10 +231,35 @@ const SidePanelApp: React.FC = () => {
       <main className="flex-1 p-3">
         {view === 'home' && (
           <div className="space-y-3">
-            {/* Primary Action: One-click Auto-Browse Likes */}
+            {/* Primary Action: Multi-target Auto-Browse */}
             <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-xs dark:border-slate-800 dark:bg-slate-900">
               {!progress.running ? (
                 <div className="space-y-2">
+                  {/* Target pills */}
+                  <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-0.5 text-[11px] dark:bg-slate-800">
+                    {(
+                      [
+                        { id: 'likes', label: '我的点赞' },
+                        { id: 'bookmarks', label: '我的书签' },
+                        { id: 'current', label: '当前 X 页' },
+                      ] as const
+                    ).map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setBrowseTarget(t.id)}
+                        className={cn(
+                          'rounded-md py-1 font-medium transition',
+                          browseTarget === t.id
+                            ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
+                            : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'
+                        )}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+
                   <button
                     type="button"
                     data-testid="auto-browse-btn"
@@ -190,11 +268,11 @@ const SidePanelApp: React.FC = () => {
                     className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-blue-700 disabled:opacity-50"
                   >
                     <Play className="h-4 w-4 fill-current" />
-                    {starting ? '正在打开你的 X 点赞页...' : '自动浏览并同步我的点赞'}
+                    {starting ? '正在打开页面...' : TARGET_LABELS[browseTarget]}
                   </button>
 
                   <div className="flex items-center justify-between text-[11px] text-slate-500">
-                    <span>自动跳转到你的 Likes 页并慢慢滚动保存</span>
+                    <span>自动去重，不覆盖笔记与标签</span>
                     <div className="inline-flex rounded-md bg-slate-100 p-0.5 dark:bg-slate-800">
                       <button
                         type="button"
@@ -224,26 +302,24 @@ const SidePanelApp: React.FC = () => {
                   </div>
                 </div>
               ) : (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-blue-600 dark:text-blue-400">
-                        {progress.message || '正在自动浏览点赞历史...'}
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-slate-500">
-                        本次已扫描 <strong>{progress.scanned}</strong> 条 · 新增{' '}
-                        <strong>{progress.added}</strong> 条
-                      </div>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-blue-600 dark:text-blue-400">
+                      {progress.message || '正在自动浏览...'}
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleStopAutoBrowse}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-red-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-600"
-                    >
-                      <Square className="h-3 w-3 fill-current" />
-                      停止
-                    </button>
+                    <div className="mt-0.5 text-[11px] text-slate-500">
+                      本次已扫描 <strong>{progress.scanned}</strong> 条 · 新增{' '}
+                      <strong>{progress.added}</strong> 条
+                    </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={handleStopAutoBrowse}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-red-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-600"
+                  >
+                    <Square className="h-3 w-3 fill-current" />
+                    停止
+                  </button>
                 </div>
               )}
 
@@ -254,7 +330,7 @@ const SidePanelApp: React.FC = () => {
               )}
             </div>
 
-            {/* Clean Search Input */}
+            {/* Search Input */}
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
               <input
@@ -262,30 +338,94 @@ const SidePanelApp: React.FC = () => {
                 data-testid="main-search-input"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="搜索你点赞过的帖子（关键词、作者名）..."
+                placeholder="搜索点赞、书签、长文、引用内容..."
                 className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm shadow-xs focus:border-blue-500 focus:outline-none dark:border-slate-800 dark:bg-slate-900"
               />
             </div>
 
+            {/* Filter + Copy for AI bar */}
+            <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+              <div className="flex items-center gap-1">
+                {(
+                  [
+                    { id: 'all', label: '全部' },
+                    { id: 'like', label: '点赞' },
+                    { id: 'bookmark', label: '书签' },
+                    { id: 'article', label: '长文/串' },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setColFilter(f.id)}
+                    className={cn(
+                      'rounded-full px-2 py-0.5 font-medium transition',
+                      colFilter === f.id
+                        ? 'bg-slate-900 text-white dark:bg-blue-600'
+                        : 'bg-slate-200/70 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400'
+                    )}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectMode((v) => !v);
+                    setSelectedIds(new Set());
+                  }}
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-medium',
+                    selectMode
+                      ? 'border-blue-500 bg-blue-50 text-blue-600 dark:bg-blue-950/50'
+                      : 'border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                  )}
+                >
+                  <CheckSquare className="h-3 w-3" />
+                  多选
+                </button>
+                <button
+                  type="button"
+                  data-testid="copy-for-ai-btn"
+                  onClick={handleCopyForAI}
+                  className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2 py-1 font-medium text-white hover:bg-indigo-700"
+                >
+                  <Copy className="h-3 w-3" />
+                  {selectedIds.size > 0
+                    ? `喂给 AI (${selectedIds.size})`
+                    : '打包喂给 AI'}
+                </button>
+              </div>
+            </div>
+
             {/* Results */}
             <div className="space-y-2.5">
-              {results.map((item) => (
-                <PostCard key={item.post.id} item={item} />
+              {filteredResults.map((item) => (
+                <PostCard
+                  key={item.post.id}
+                  item={item}
+                  selectable={selectMode}
+                  selected={selectedIds.has(item.post.id)}
+                  onToggleSelect={handleToggleSelect}
+                />
               ))}
 
-              {!isSearching && results.length === 0 && (
+              {!isSearching && filteredResults.length === 0 && (
                 <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-xs leading-relaxed text-slate-500 dark:border-slate-800">
                   {stats.posts === 0 ? (
                     <>
                       <p className="font-medium text-slate-700 dark:text-slate-300">
-                        还没有保存任何点赞
+                        还没有保存任何内容
                       </p>
                       <p className="mt-1">
-                        点击上方蓝色按钮 <strong>「自动浏览并同步我的点赞」</strong>，插件会自动打开你的 X 点赞页并慢慢滚动保存。
+                        选择「我的点赞」或「我的书签」，点击上方蓝色按钮即可自动浏览并去重保存。
                       </p>
                     </>
                   ) : (
-                    <p>没有找到匹配的帖子，换个关键词试试。</p>
+                    <p>当前筛选条件下没有匹配的帖子。</p>
                   )}
                 </div>
               )}
@@ -297,7 +437,20 @@ const SidePanelApp: React.FC = () => {
 
         {view === 'tools' && (
           <div className="space-y-3">
-            <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 text-xs dark:bg-slate-800">
+            <div className="grid grid-cols-4 gap-1 rounded-xl bg-slate-100 p-1 text-[11px] dark:bg-slate-800">
+              <button
+                type="button"
+                onClick={() => setToolTab('watchlist')}
+                className={cn(
+                  'inline-flex items-center justify-center gap-1 rounded-lg py-1.5 font-medium',
+                  toolTab === 'watchlist'
+                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
+                    : 'text-slate-500'
+                )}
+              >
+                <Users className="h-3 w-3" />
+                专题
+              </button>
               <button
                 type="button"
                 onClick={() => setToolTab('sync')}
@@ -308,8 +461,8 @@ const SidePanelApp: React.FC = () => {
                     : 'text-slate-500'
                 )}
               >
-                <Upload className="h-3.5 w-3.5" />
-                导入/链接
+                <Upload className="h-3 w-3" />
+                导入
               </button>
               <button
                 type="button"
@@ -321,8 +474,8 @@ const SidePanelApp: React.FC = () => {
                     : 'text-slate-500'
                 )}
               >
-                <Sparkles className="h-3.5 w-3.5" />
-                AI 问答
+                <Sparkles className="h-3 w-3" />
+                AI
               </button>
               <button
                 type="button"
@@ -334,11 +487,12 @@ const SidePanelApp: React.FC = () => {
                     : 'text-slate-500'
                 )}
               >
-                <Settings className="h-3.5 w-3.5" />
-                设置/导出
+                <Settings className="h-3 w-3" />
+                设置
               </button>
             </div>
 
+            {toolTab === 'watchlist' && <WatchlistView />}
             {toolTab === 'sync' && <SyncView />}
             {toolTab === 'ai' && <AIChatView />}
             {toolTab === 'settings' && <SettingsView />}

@@ -34,6 +34,12 @@ export const SettingsView: React.FC = () => {
   const [useRemoteEmbeddings, setUseRemoteEmbeddings] = useState(
     settings.ai.useRemoteEmbeddings
   );
+  const [clipRepo, setClipRepo] = useState(
+    settings.integrations?.clipGithubRepo ?? 'acshameless/ai-blog-pipeline'
+  );
+  const [clipToken, setClipToken] = useState(
+    settings.integrations?.clipGithubToken ?? ''
+  );
   const [indexing, setIndexing] = useState(false);
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -53,6 +59,13 @@ export const SettingsView: React.FC = () => {
         chatModel: chatModel.trim() || 'gpt-4o-mini',
         embeddingModel: embeddingModel.trim() || 'text-embedding-3-small',
         useRemoteEmbeddings,
+      },
+      integrations: {
+        clipGithubRepo: clipRepo.trim() || 'acshameless/ai-blog-pipeline',
+        clipGithubToken: clipToken.trim(),
+        nowledgeMemUrl:
+          settings.integrations?.nowledgeMemUrl ?? 'http://127.0.0.1:14242',
+        nowledgeMemToken: settings.integrations?.nowledgeMemToken ?? '',
       },
     });
   };
@@ -203,6 +216,41 @@ export const SettingsView: React.FC = () => {
               {indexing ? '重建中...' : '重建本地向量索引'}
             </button>
           </div>
+        </section>
+
+        {/* clip.shameless.top Integration */}
+        <section className="space-y-2.5 rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
+          <div className="text-sm font-semibold">
+            clip.shameless.top 知识库直推（可选）
+          </div>
+          <p className="text-[11px] text-slate-500">
+            填写 GitHub Fine-grained PAT 后，可在阅读器中一键将 X Article / Thread 推送到你的 R2 归档流水线；不填也可免费导出 <code>.clip.html</code>。
+          </p>
+          <div>
+            <label className="block text-[11px] text-slate-500">GitHub 仓库</label>
+            <input
+              type="text"
+              value={clipRepo}
+              onChange={(e) => setClipRepo(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-950"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] text-slate-500">GitHub Token (仅本地保存)</label>
+            <input
+              type="password"
+              value={clipToken}
+              onChange={(e) => setClipToken(e.target.value)}
+              placeholder="github_pat_..."
+              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-950"
+            />
+          </div>
+          <button
+            type="submit"
+            className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700"
+          >
+            保存知识库配置
+          </button>
         </section>
       </form>
 
