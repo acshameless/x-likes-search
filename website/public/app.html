@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>X Likes Search · 大屏知识工作台</title>
+    <style>
+      :root {
+        --bg: #0b1120;
+        --panel: #111827;
+        --card: #162033;
+        --border: rgba(148, 163, 184, 0.16);
+        --text: #f8fafc;
+        --muted: #94a3b8;
+        --accent: #3b82f6;
+        --green: #10b981;
+        --indigo: #6366f1;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      a { color: #60a5fa; text-decoration: none; }
+      a:hover { text-decoration: underline; }
+      header {
+        height: 56px;
+        padding: 0 16px;
+        border-bottom: 1px solid var(--border);
+        background: var(--panel);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-shrink: 0;
+      }
+      .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; }
+      .badge {
+        width: 26px; height: 26px; border-radius: 7px; background: var(--accent);
+        display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 13px;
+      }
+      .top-actions { display: flex; align-items: center; gap: 8px; flex: 1; max-width: 720px; }
+      input, textarea {
+        background: #0f172a; color: var(--text); border: 1px solid var(--border);
+        border-radius: 8px; padding: 7px 10px; font-size: 13px; outline: none; font-family: inherit;
+      }
+      input:focus, textarea:focus { border-color: var(--accent); }
+      button {
+        border: 1px solid var(--border); background: rgba(255,255,255,0.05); color: var(--text);
+        border-radius: 8px; padding: 7px 12px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+      }
+      button:hover { background: rgba(255,255,255,0.1); }
+      button.primary { background: var(--accent); border-color: transparent; color: #fff; }
+      button.primary:hover { background: #2563eb; }
+      button.indigo { background: var(--indigo); border-color: transparent; color: #fff; }
+      button.green { background: var(--green); border-color: transparent; color: #fff; }
+
+      .layout {
+        flex: 1;
+        display: grid;
+        grid-template-columns: 220px 1fr 1.1fr;
+        min-height: 0;
+      }
+      .sidebar {
+        border-right: 1px solid var(--border);
+        background: var(--panel);
+        padding: 14px 12px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      .nav-group-title { font-size: 11px; color: var(--muted); font-weight: 600; margin-bottom: 6px; text-transform: uppercase; }
+      .nav-item {
+        width: 100%; display: flex; align-items: center; justify-content: space-between;
+        padding: 7px 10px; border-radius: 8px; border: none; background: transparent;
+        color: #cbd5e1; font-size: 13px; font-weight: 500; text-align: left;
+      }
+      .nav-item:hover { background: rgba(255,255,255,0.05); }
+      .nav-item.active { background: rgba(59,130,246,0.18); color: #93c5fd; font-weight: 600; }
+      .feed {
+        border-right: 1px solid var(--border);
+        overflow-y: auto;
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 13px;
+        cursor: pointer;
+        transition: border-color 0.15s;
+      }
+      .card:hover { border-color: rgba(59,130,246,0.5); }
+      .card.active { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(59,130,246,0.35); }
+      .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+      .card-text {
+        margin: 8px 0 0; font-size: 13.5px; color: #e2e8f0; white-space: pre-wrap;
+        display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
+      }
+      .pill {
+        display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 600;
+        background: rgba(59,130,246,0.16); color: #93c5fd; margin-right: 4px;
+      }
+      .pill.purple { background: rgba(139,92,246,0.2); color: #c4b5fd; }
+      .pill.cyan { background: rgba(6,182,212,0.2); color: #67e8f9; }
+      .quote-box {
+        margin-top: 8px; padding: 8px 10px; border-left: 3px solid var(--accent);
+        background: rgba(15,23,42,0.7); border-radius: 6px; font-size: 12px; color: #cbd5e1;
+      }
+      .reader {
+        overflow-y: auto;
+        padding: 20px 24px;
+        background: #0d1424;
+      }
+      .reader h2 { margin: 0 0 8px; font-size: 20px; line-height: 1.35; }
+      .reader-meta { font-size: 12.5px; color: var(--muted); margin-bottom: 16px; display: flex; flex-wrap: wrap; gap: 10px; }
+      .reader-body { font-size: 15px; line-height: 1.8; color: #e2e8f0; white-space: pre-wrap; }
+      .reader-body img { max-width: 100%; border-radius: 10px; margin-top: 12px; border: 1px solid var(--border); }
+      .reader-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+      .toast {
+        position: fixed; bottom: 18px; right: 18px; z-index: 60;
+        background: #1e293b; border: 1px solid var(--accent); color: #fff;
+        padding: 10px 16px; border-radius: 10px; font-size: 13px; box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+      }
+      .auth-overlay {
+        position: fixed; inset: 0; z-index: 50; background: rgba(11,17,32,0.92);
+        display: flex; align-items: center; justify-content: center; padding: 20px;
+      }
+      .auth-box {
+        width: 100%; max-width: 400px; background: var(--card); border: 1px solid var(--border);
+        border-radius: 16px; padding: 24px;
+      }
+      @media (max-width: 960px) {
+        .layout { grid-template-columns: 1fr; }
+        .sidebar, .reader { display: none; }
+        body.mobile-reader .feed { display: none; }
+        body.mobile-reader .reader { display: block; }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <a href="/" style="display:flex;align-items:center;gap:8px;color:inherit;text-decoration:none">
+          <span class="badge">X</span>
+          <span>X Likes Workbench</span>
+        </a>
+      </div>
+
+      <div class="top-actions">
+        <input id="searchInput" type="text" placeholder="搜索点赞、书签、长文、引用内容或笔记..." style="flex:1" />
+        <input id="captureUrlInput" type="url" placeholder="粘贴 X / X Article 链接直接抓取..." style="width:230px" />
+        <button id="captureBtn" class="primary">抓链接</button>
+      </div>
+
+      <div style="display:flex;align-items:center;gap:8px">
+        <button id="copyAiBtn" class="indigo">打包喂给 AI</button>
+        <button id="tokenBtn" title="切换访问 Token">Token</button>
+      </div>
+    </header>
+
+    <div class="layout">
+      <aside class="sidebar">
+        <div>
+          <div class="nav-group-title">资料库</div>
+          <button class="nav-item active" data-col="all"><span>全部内容</span><span id="c-all">0</span></button>
+          <button class="nav-item" data-col="like"><span>我的点赞</span><span id="c-like">0</span></button>
+          <button class="nav-item" data-col="bookmark"><span>我的书签</span><span id="c-bookmark">0</span></button>
+          <button class="nav-item" data-col="article"><span>X Article / 串</span><span id="c-article">0</span></button>
+          <button class="nav-item" data-col="starred"><span>重点收藏</span><span id="c-starred">0</span></button>
+        </div>
+
+        <div>
+          <div class="nav-group-title">主题标签</div>
+          <div id="tagsList" style="display:flex;flex-direction:column;gap:2px"></div>
+        </div>
+
+        <div style="margin-top:auto;font-size:11.5px;color:var(--muted);border-top:1px solid var(--border);padding-top:12px">
+          <div>MCP 端点：<code>/mcp</code></div>
+          <div style="margin-top:4px"><a href="/">返回官网与插件下载 ↗</a></div>
+        </div>
+      </aside>
+
+      <section class="feed" id="feed"></section>
+
+      <section class="reader" id="reader">
+        <div style="color:var(--muted);font-size:14px;padding-top:40px;text-align:center">
+          点击左侧任意帖子进入大屏纯净阅读、编辑笔记、导出 Markdown 或复制为 AI 上下文。
+        </div>
+      </section>
+    </div>
+
+    <div id="authModal" class="auth-overlay" style="display:none">
+      <div class="auth-box">
+        <h3 style="margin:0 0 8px">连接到你的 X Likes 云端知识库</h3>
+        <p style="margin:0 0 14px;font-size:13px;color:var(--muted)">
+          请输入你的个人访问 Token（仅保存在当前浏览器 localStorage）。
+        </p>
+        <input id="tokenInput" type="password" placeholder="输入 XLIKES_API_TOKEN..." style="width:100%;margin-bottom:12px" />
+        <button id="saveTokenBtn" class="primary" style="width:100%">连接工作台</button>
+      </div>
+    </div>
+
+    <div id="toast" class="toast" style="display:none"></div>
+
+    <script>
+      const TOKEN_KEY = 'xlikes_cloud_token';
+      let token = localStorage.getItem(TOKEN_KEY) || '';
+      let currentCol = 'all';
+      let currentTag = '';
+      let currentItems = [];
+      let activeId = null;
+      const selectedIds = new Set();
+
+      const $ = (id) => document.getElementById(id);
+
+      function showToast(msg) {
+        const el = $('toast');
+        el.textContent = msg;
+        el.style.display = 'block';
+        clearTimeout(window.__t);
+        window.__t = setTimeout(() => { el.style.display = 'none'; }, 3000);
+      }
+
+      async function api(path, opts = {}) {
+        const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+        const res = await fetch(path, { ...opts, headers });
+        if (res.status === 401) {
+          $('authModal').style.display = 'flex';
+          throw new Error('需要有效访问 Token');
+        }
+        if (res.status === 204) return null;
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        return data;
+      }
+
+      function escapeHtml(s) {
+        return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+      }
+
+      async function loadStats() {
+        const s = await api('/api/stats');
+        $('c-all').textContent = s.posts;
+        $('c-like').textContent = s.likes;
+        $('c-bookmark').textContent = s.bookmarks;
+        $('c-article').textContent = s.articles;
+        $('c-starred').textContent = s.starred;
+
+        const tagsEl = $('tagsList');
+        tagsEl.innerHTML = '';
+        for (const t of s.tags.slice(0, 30)) {
+          const btn = document.createElement('button');
+          btn.className = 'nav-item' + (currentTag === t.name ? ' active' : '');
+          btn.innerHTML = `<span>#${escapeHtml(t.name)}</span><span>${t.count}</span>`;
+          btn.onclick = () => {
+            currentTag = currentTag === t.name ? '' : t.name;
+            loadAll();
+          };
+          tagsEl.appendChild(btn);
+        }
+      }
+
+      async function loadPosts() {
+        const params = new URLSearchParams({ limit: '60' });
+        const q = $('searchInput').value.trim();
+        if (q) params.set('q', q);
+        if (currentCol !== 'all') params.set('collection', currentCol);
+        if (currentTag) params.set('tag', currentTag);
+
+        const data = await api(`/api/posts?${params.toString()}`);
+        currentItems = data.items || [];
+        renderFeed();
+        if (activeId) {
+          const found = currentItems.find((i) => i.id === activeId);
+          if (found) renderReader(found);
+        } else if (currentItems[0]) {
+          renderReader(currentItems[0]);
+        }
+      }
+
+      function renderFeed() {
+        const feed = $('feed');
+        if (currentItems.length === 0) {
+          feed.innerHTML = `<div style="text-align:center;color:var(--muted);padding:40px 16px;font-size:13px">
+            暂无内容。你可以在顶部粘贴任意 X 链接直接抓取，或在 Chrome 扩展中点击「同步云端」。
+          </div>`;
+          return;
+        }
+        feed.innerHTML = '';
+        for (const item of currentItems) {
+          const card = document.createElement('div');
+          card.className = 'card' + (item.id === activeId ? ' active' : '');
+          const badges = [
+            item.collections?.includes('bookmark') ? '<span class="pill">书签</span>' : '',
+            item.isArticle ? '<span class="pill purple">X Article</span>' : '',
+            item.threadPosts?.length > 1 ? `<span class="pill cyan">Thread · ${item.threadPosts.length}</span>` : '',
+          ].join('');
+
+          card.innerHTML = `
+            <div class="card-head">
+              <div style="display:flex;align-items:center;gap:6px;min-width:0">
+                <input type="checkbox" ${selectedIds.has(item.id) ? 'checked' : ''} data-chk="${item.id}" />
+                <strong style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(item.author.name)}</strong>
+                <span style="color:var(--muted);font-size:12px">@${escapeHtml(item.author.username)}</span>
+              </div>
+              <span style="color:var(--muted);font-size:11px;flex-shrink:0">${(item.createdAt || '').slice(0, 10)}</span>
+            </div>
+            <div style="margin-top:6px">${badges}${(item.tags || []).map((t) => `<span class="pill" style="background:rgba(148,163,184,0.15);color:#cbd5e1">#${escapeHtml(t)}</span>`).join('')}</div>
+            <p class="card-text">${escapeHtml(item.text)}</p>
+            ${item.quote ? `<div class="quote-box"><strong>引用 @${escapeHtml(item.quote.authorUsername)}</strong>: ${escapeHtml(item.quote.text.slice(0, 120))}</div>` : ''}
+          `;
+          card.querySelector('input[type="checkbox"]').onclick = (e) => {
+            e.stopPropagation();
+            if (e.target.checked) selectedIds.add(item.id);
+            else selectedIds.delete(item.id);
+            $('copyAiBtn').textContent = selectedIds.size > 0 ? `喂给 AI (${selectedIds.size})` : '打包喂给 AI';
+          };
+          card.onclick = () => {
+            activeId = item.id;
+            document.body.classList.add('mobile-reader');
+            renderFeed();
+            renderReader(item);
+          };
+          feed.appendChild(card);
+        }
+      }
+
+      function renderReader(item) {
+        activeId = item.id;
+        const r = $('reader');
+        const title = item.articleTitle || (item.threadPosts?.length > 1 ? `Thread by @${item.author.username} (${item.threadPosts.length})` : `@${item.author.username}`);
+        const images = (item.media || []).filter((m) => m.type === 'photo' && m.url)
+          .map((m) => `<img src="${escapeHtml(m.url)}" alt="" />`).join('');
+
+        r.innerHTML = `
+          <div class="reader-bar">
+            <button id="backBtn" style="display:none">← 返回</button>
+            <button id="copyMdBtn">复制 Markdown</button>
+            <button id="copyNmemBtn" class="indigo">复制 Nowledge Mem</button>
+            <button id="starBtn">${item.isBookmarked ? '★ 已收藏' : '☆ 收藏'}</button>
+            <a href="${escapeHtml(item.url)}" target="_blank" rel="noreferrer" style="margin-left:auto;align-self:center;font-size:13px">查看原帖 ↗</a>
+          </div>
+          <h2>${escapeHtml(title)}</h2>
+          <div class="reader-meta">
+            <span>${escapeHtml(item.author.name)} (@${escapeHtml(item.author.username)})</span>
+            <span>发布: ${(item.createdAt || '未知').slice(0, 10)}</span>
+            <span>ID: ${escapeHtml(item.id)}</span>
+          </div>
+          <div class="reader-body">${escapeHtml(item.text)}${images}</div>
+          ${item.quote ? `<div class="quote-box" style="margin-top:16px;padding:12px"><strong>引用 ${escapeHtml(item.quote.authorName)} (@${escapeHtml(item.quote.authorUsername)})</strong><p style="margin:6px 0 0;white-space:pre-wrap">${escapeHtml(item.quote.text)}</p></div>` : ''}
+          <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--border)">
+            <div style="font-size:12px;color:var(--muted);margin-bottom:6px">个人笔记（云端同步）</div>
+            <textarea id="noteInput" rows="3" style="width:100%" placeholder="写下你的研究笔记...">${escapeHtml(item.note || '')}</textarea>
+            <div style="margin-top:8px;text-align:right"><button id="saveNoteBtn" class="green">保存笔记</button></div>
+          </div>
+        `;
+
+        $('copyMdBtn').onclick = async () => {
+          const md = `# ${title}\n\n- Author: @${item.author.username}\n- URL: ${item.url}\n\n${item.text}\n${item.quote ? `\n> Quoted @${item.quote.authorUsername}: ${item.quote.text}\n` : ''}${item.note ? `\n## Note\n${item.note}\n` : ''}`;
+          await navigator.clipboard.writeText(md);
+          showToast('已复制 Markdown');
+        };
+        $('copyNmemBtn').onclick = async () => {
+          const txt = `**${title}**\n\n${item.text}\n\nSource: ${item.url}`;
+          await navigator.clipboard.writeText(txt);
+          showToast('已复制为 Nowledge Mem 记忆格式');
+        };
+        $('starBtn').onclick = async () => {
+          await api(`/api/posts/${encodeURIComponent(item.id)}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ isBookmarked: !item.isBookmarked }),
+          });
+          showToast(!item.isBookmarked ? '已加入重点收藏' : '已取消收藏');
+          await loadAll();
+        };
+        $('saveNoteBtn').onclick = async () => {
+          await api(`/api/posts/${encodeURIComponent(item.id)}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ note: $('noteInput').value.trim() || null }),
+          });
+          showToast('笔记已保存到云端 D1');
+          await loadAll();
+        };
+      }
+
+      async function loadAll() {
+        try {
+          await Promise.all([loadStats(), loadPosts()]);
+        } catch (err) {
+          console.error(err);
+        }
+      }
+
+      // Wire events
+      document.querySelectorAll('.nav-item[data-col]').forEach((btn) => {
+        btn.onclick = () => {
+          document.querySelectorAll('.nav-item[data-col]').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          currentCol = btn.dataset.col;
+          loadPosts();
+        };
+      });
+
+      let searchTimer;
+      $('searchInput').oninput = () => {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(loadPosts, 200);
+      };
+
+      $('captureBtn').onclick = async () => {
+        const url = $('captureUrlInput').value.trim();
+        if (!url) return;
+        $('captureBtn').textContent = '抓取中...';
+        try {
+          const res = await api('/api/capture/url', {
+            method: 'POST',
+            body: JSON.stringify({ url }),
+          });
+          $('captureUrlInput').value = '';
+          activeId = res.post?.id || null;
+          showToast('云端 FxTwitter 抓取入库成功！');
+          await loadAll();
+        } catch (err) {
+          showToast('抓取失败: ' + err.message);
+        } finally {
+          $('captureBtn').textContent = '抓链接';
+        }
+      };
+
+      $('copyAiBtn').onclick = async () => {
+        const picked = selectedIds.size > 0
+          ? currentItems.filter((i) => selectedIds.has(i.id))
+          : currentItems.slice(0, 20);
+        if (!picked.length) return showToast('没有可打包的内容');
+        const md = [
+          `# X Knowledge Context Bundle (${picked.length} items)`,
+          '',
+          ...picked.map((i, idx) => `## [${idx + 1}] @${i.author.username} (${(i.createdAt || '').slice(0, 10)})\nURL: ${i.url}\n\n${i.text}${i.quote ? `\n\n> Quoted @${i.quote.authorUsername}: ${i.quote.text}` : ''}${i.note ? `\n\n**Note**: ${i.note}` : ''}`),
+        ].join('\n\n---\n\n');
+        await navigator.clipboard.writeText(md);
+        showToast(`已复制 ${picked.length} 条帖子为 AI 研报上下文`);
+      };
+
+      $('tokenBtn').onclick = () => {
+        $('tokenInput').value = token;
+        $('authModal').style.display = 'flex';
+      };
+
+      $('saveTokenBtn').onclick = () => {
+        token = $('tokenInput').value.trim();
+        localStorage.setItem(TOKEN_KEY, token);
+        $('authModal').style.display = 'none';
+        loadAll();
+      };
+
+      loadAll();
+    </script>
+  </body>
+</html>

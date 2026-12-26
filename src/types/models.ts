@@ -224,6 +224,8 @@ export interface AppSettings {
     useRemoteEmbeddings: boolean;
   };
   integrations?: {
+    cloudSyncUrl?: string;
+    cloudSyncToken?: string;
     clipGithubRepo: string;
     clipGithubToken: string;
     nowledgeMemUrl: string;
@@ -250,6 +252,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
     useRemoteEmbeddings: false,
   },
   integrations: {
+    cloudSyncUrl: 'https://xlikes.shameless.top',
+    cloudSyncToken: '',
     clipGithubRepo: 'acshameless/ai-blog-pipeline',
     clipGithubToken: '',
     nowledgeMemUrl: 'http://127.0.0.1:14242',

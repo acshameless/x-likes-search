@@ -456,6 +456,77 @@ export class SyncService {
       remaining: Math.max(0, candidates.length - batch.length),
     };
   }
+
+  /**
+   * Pushes local IndexedDB posts, tags, notes, quotes, and threads to the user's
+   * Cloudflare D1 Cloud Worker (https://xlikes.shameless.top/api/sync/push).
+   */
+  async pushAllToCloud(fetchImpl: FetchLike = fetch): Promise<{
+    added: number;
+    updated: number;
+    total: number;
+  }> {
+    const settings = await getSettings();
+    const baseUrl = (
+      settings.integrations?.cloudSyncUrl || 'https://xlikes.shameless.top'
+    ).replace(/\/+$/, '');
+    const token = settings.integrations?.cloudSyncToken?.trim() ?? '';
+
+    const all = await this.repository.getAllEnrichedPosts();
+    if (all.length === 0) {
+      return { added: 0, updated: 0, total: 0 };
+    }
+
+    let totalAdded = 0;
+    let totalUpdated = 0;
+    const chunkSize = 50;
+
+    for (let i = 0; i < all.length; i += chunkSize) {
+      const chunk = all.slice(i, i + chunkSize).map((item) => ({
+        id: item.post.id,
+        text: item.post.text,
+        author: item.post.author,
+        createdAt: item.post.createdAt ?? null,
+        likedAt: item.like?.likedAt ?? null,
+        source: item.like?.source ?? 'web_capture',
+        status: item.like?.status ?? 'active',
+        isBookmarked: item.post.isBookmarked,
+        isArticle: Boolean(item.post.isArticle),
+        articleTitle: item.post.articleTitle ?? null,
+        collections: item.post.collections ?? ['like'],
+        media: item.post.media,
+        urls: item.post.urls,
+        quote: item.post.quote ?? null,
+        threadPosts: item.post.threadPosts ?? null,
+        tags: item.tags.map((t) => t.name),
+        note: item.note?.content ?? null,
+        aiSummary: item.post.aiExtraction?.summary ?? null,
+        contentHash: item.post.contentHash,
+      }));
+
+      const res = await fetchImpl(`${baseUrl}/api/sync/push`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ posts: chunk }),
+      });
+
+      if (res.status === 401) {
+        throw new Error('云端同步 Token 无效，请在「更多 → 设置」填写正确的 Cloud Sync Token。');
+      }
+      if (!res.ok) {
+        throw new Error(`云端同步失败 (HTTP ${res.status})`);
+      }
+
+      const data = (await res.json()) as { added?: number; updated?: number };
+      totalAdded += data.added ?? 0;
+      totalUpdated += data.updated ?? 0;
+    }
+
+    return { added: totalAdded, updated: totalUpdated, total: all.length };
+  }
 }
 
 export const syncService = new SyncService();

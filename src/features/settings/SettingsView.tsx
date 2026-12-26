@@ -34,6 +34,12 @@ export const SettingsView: React.FC = () => {
   const [useRemoteEmbeddings, setUseRemoteEmbeddings] = useState(
     settings.ai.useRemoteEmbeddings
   );
+  const [cloudUrl, setCloudUrl] = useState(
+    settings.integrations?.cloudSyncUrl ?? 'https://xlikes.shameless.top'
+  );
+  const [cloudToken, setCloudToken] = useState(
+    settings.integrations?.cloudSyncToken ?? ''
+  );
   const [clipRepo, setClipRepo] = useState(
     settings.integrations?.clipGithubRepo ?? 'acshameless/ai-blog-pipeline'
   );
@@ -61,6 +67,8 @@ export const SettingsView: React.FC = () => {
         useRemoteEmbeddings,
       },
       integrations: {
+        cloudSyncUrl: cloudUrl.trim() || 'https://xlikes.shameless.top',
+        cloudSyncToken: cloudToken.trim(),
         clipGithubRepo: clipRepo.trim() || 'acshameless/ai-blog-pipeline',
         clipGithubToken: clipToken.trim(),
         nowledgeMemUrl:
@@ -218,9 +226,34 @@ export const SettingsView: React.FC = () => {
           </div>
         </section>
 
-        {/* clip.shameless.top Integration */}
+        {/* Cloud Sync & clip.shameless.top Integration */}
         <section className="space-y-2.5 rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
           <div className="text-sm font-semibold">
+            云端工作台与 Remote MCP 同步 (Cloudflare D1)
+          </div>
+          <p className="text-[11px] text-slate-500">
+            配置后，点击顶部云朵图标即可把本地点赞、书签、长文与笔记同步到 <code>xlikes.shameless.top/app</code> 大屏工作台和实时 <code>/mcp</code> 端点。
+          </p>
+          <div>
+            <label className="block text-[11px] text-slate-500">Cloud Worker 地址</label>
+            <input
+              type="text"
+              value={cloudUrl}
+              onChange={(e) => setCloudUrl(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-950"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] text-slate-500">Cloud Sync Token</label>
+            <input
+              type="password"
+              value={cloudToken}
+              onChange={(e) => setCloudToken(e.target.value)}
+              placeholder="填入你的 XLIKES_API_TOKEN"
+              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-950"
+            />
+          </div>
+          <div className="border-t border-slate-100 pt-2.5 text-sm font-semibold dark:border-slate-800">
             clip.shameless.top 知识库直推（可选）
           </div>
           <p className="text-[11px] text-slate-500">

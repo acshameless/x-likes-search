@@ -1,10 +1,19 @@
 {
   "$schema": "https://developers.cloudflare.com/workers/wrangler/config-schema.json",
   "name": "x-likes-search-site",
+  "main": "../cloud/src/index.ts",
   "compatibility_date": "2026-12-26",
   "assets": {
-    "directory": "./public"
+    "directory": "./public",
+    "binding": "ASSETS"
   },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "x-likes-db",
+      "database_id": "e2a447ef-9b90-4316-8996-7271ce456791"
+    }
+  ],
   "observability": {
     "enabled": true,
     "traces": {

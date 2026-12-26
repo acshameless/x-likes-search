@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import {
   Bookmark,
   CheckSquare,
+  CloudUpload,
   Copy,
   Play,
   Search,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 import '@/styles/globals.css';
 import { useAppStore } from '@/stores/useAppStore';
+import { syncService } from '@/core/sync/syncService';
 import { PostCard } from '@/components/PostCard';
 import { BookmarksView } from '@/features/bookmarks/BookmarksView';
 import { WatchlistView } from '@/features/watchlist/WatchlistView';
@@ -63,6 +65,7 @@ const SidePanelApp: React.FC = () => {
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [starting, setStarting] = useState(false);
+  const [cloudSyncing, setCloudSyncing] = useState(false);
   const [progress, setProgress] = useState<AutoScrollProgress>({
     running: false,
     scanned: 0,
@@ -167,6 +170,22 @@ const SidePanelApp: React.FC = () => {
     await refreshAll();
   };
 
+  const handleCloudSync = async () => {
+    setCloudSyncing(true);
+    try {
+      const res = await syncService.pushAllToCloud();
+      showToast(
+        res.total === 0
+          ? '本地暂无内容可同步'
+          : `云端同步完成：新增 ${res.added}，更新 ${res.updated}`
+      );
+    } catch (err) {
+      showToast((err as Error).message);
+    } finally {
+      setCloudSyncing(false);
+    }
+  };
+
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       {/* Clean Minimal Header */}
@@ -183,6 +202,17 @@ const SidePanelApp: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={handleCloudSync}
+              disabled={cloudSyncing}
+              title="一键同步到云端工作台 (xlikes.shameless.top)"
+              className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-blue-600 disabled:opacity-50 dark:hover:bg-slate-800"
+            >
+              <CloudUpload
+                className={cn('h-3.5 w-3.5', cloudSyncing && 'animate-bounce text-blue-500')}
+              />
+            </button>
             <button
               type="button"
               onClick={() => setView('home')}
